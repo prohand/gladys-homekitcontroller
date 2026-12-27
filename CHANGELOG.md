@@ -11,6 +11,8 @@ la section de la nouvelle version et les publie dans la Release GitHub.
 
 ## [Unreleased]
 
+## [1.4.5] - 2026-12-27
+
 ### Corrigé
 
 - Accessoires qui n'acceptent qu'une connexion à la fois (ex. lampe Xiaomi
@@ -158,7 +160,8 @@ la section de la nouvelle version et les publie dans la Release GitHub.
   Docker (chaque mois).
 - Une Release GitHub par version, avec les notes de ce changelog.
 
-[Unreleased]: https://github.com/prohand/gladys-homekitcontroller/compare/v1.4.4...HEAD
+[Unreleased]: https://github.com/prohand/gladys-homekitcontroller/compare/v1.4.5...HEAD
+[1.4.5]: https://github.com/prohand/gladys-homekitcontroller/compare/v1.4.4...v1.4.5
 [1.4.4]: https://github.com/prohand/gladys-homekitcontroller/compare/v1.4.3...v1.4.4
 [1.4.3]: https://github.com/prohand/gladys-homekitcontroller/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/prohand/gladys-homekitcontroller/compare/v1.4.1...v1.4.2
