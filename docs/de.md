@@ -139,6 +139,10 @@ wenn eines offline ist, eine Schaltfläche **Neu verbinden**.
   findet das Zubehör wieder, wenn sich seine IP-Adresse geändert hat. Um das
   zu vermeiden, gib dem Zubehör eine feste IP-Adresse
   (DHCP-Reservierung).
+- **Zubehör mit nur einer Verbindung**: Manches Zubehör (z. B. die
+  Xiaomi-Lampe `MiDeskLamp1S`) akzeptiert nur eine Verbindung gleichzeitig.
+  Die Integration erkennt das und passt sich selbst an, du musst nichts
+  einstellen.
 - Die Kopplungen werden im Volume `/data` der Integration gespeichert: Sie
   bleiben bei Updates erhalten.
 - Für Details prüfe die Protokolle der Integration (`LOG_LEVEL=debug`).

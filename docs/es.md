@@ -139,6 +139,9 @@ uno está desconectado, un botón **Reconectar**.
   accesorios están desconectados. La integración vuelve a intentarlo por sí
   sola y encuentra de nuevo el accesorio si su dirección IP ha cambiado.
   Para evitarlo, asigne al accesorio una dirección IP fija (reserva DHCP).
+- **Accesorio de conexión única**: algunos accesorios (p. ej. la lámpara
+  Xiaomi `MiDeskLamp1S`) solo aceptan una conexión a la vez. La integración
+  lo detecta y se adapta sola, no hay nada que ajustar.
 - Los emparejamientos se guardan en el volumen `/data` de la integración:
   se conservan entre actualizaciones.
 - Para más detalles, consulte los registros de la integración

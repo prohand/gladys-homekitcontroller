@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateWidgetContent } from '@gladysassistant/integration-sdk';
-import { HomeKitController } from '../src/controller.js';
+import { HomeKitController, SINGLE_SESSION_WINDOW_MS } from '../src/controller.js';
 import { BRIDGE_DATABASE, BUTTON_DATABASE, MDNS_RESULTS } from './helpers/fixtures.js';
 import {
   createFakeClientFactory,
@@ -353,6 +353,92 @@ test('losing and getting back an accessory fires the status trigger', async (t) 
   assert.equal(message.es, '1/1 accesorio(s) reconectado(s)');
   const online = gladys.sceneEvents.filter((e) => e.data.status === 'online');
   assert.equal(online.length, 3);
+});
+
+const BULB = 'accessory:1a2b3c4d5e6f-2';
+const bulbOn = (controller) => {
+  const device = controller.buildDiscoveredDevices().find((d) => d.external_id === BULB);
+  return [device, device.features.find((f) => f.type === 'binary')];
+};
+
+test('events lost right after a command switch the accessory to a single connection', async (t) => {
+  const { gladys, store, factory, controller } = await startController(t);
+  assert.equal(factory.clients[0].options.singleConnection, false);
+
+  await controller.setValue(...bulbOn(controller), 1);
+  factory.clients[0].emit('event-disconnect');
+  // A command sent during the switch waits for the new connection.
+  await controller.setValue(...bulbOn(controller), 0);
+
+  assert.equal(factory.clients.length, 2);
+  assert.equal(factory.clients[0].closed, true);
+  assert.equal(factory.clients[1].options.singleConnection, true);
+  assert.equal(factory.clients[1].writes.length, 1);
+  assert.equal(store.get(BRIDGE_ID).singleConnection, true);
+  assert.deepEqual(gladys.sceneEvents, [], 'never reported offline');
+
+  // Already in single mode: a new loss is a real one.
+  factory.clients[1].emit('event-disconnect');
+  assert.equal(controller.states.get(BRIDGE_ID).status, 'offline');
+  assert.equal(factory.clients.length, 2);
+});
+
+test('the switch waits for the request still in flight', async (t) => {
+  const { factory, controller } = await startController(t);
+  let answer;
+  factory.clients[0].setCharacteristics = () => new Promise((resolve) => (answer = resolve));
+  const command = controller.setValue(...bulbOn(controller), 1);
+  await new Promise((resolve) => setImmediate(resolve));
+  factory.clients[0].emit('event-disconnect');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(factory.clients.length, 1);
+
+  answer({});
+  await command;
+  await controller.states.get(BRIDGE_ID).switching;
+  assert.equal(factory.clients.length, 2);
+  assert.equal(controller.states.get(BRIDGE_ID).status, 'online');
+});
+
+test('events lost without a recent request keep the default connections', async (t) => {
+  const { store, factory, controller } = await startController(t);
+  await controller.setValue(...bulbOn(controller), 1);
+  controller.states.get(BRIDGE_ID).lastRequestAt -= SINGLE_SESSION_WINDOW_MS;
+  factory.clients[0].emit('event-disconnect');
+  assert.equal(controller.states.get(BRIDGE_ID).status, 'offline');
+  await controller.connect(BRIDGE_ID);
+  assert.equal(factory.clients[1].options.singleConnection, false);
+  assert.ok(!store.get(BRIDGE_ID).singleConnection);
+});
+
+test('the single connection is not kept when its first connection fails', async (t) => {
+  const { store, factory, controller } = await startController(t);
+  const state = controller.states.get(BRIDGE_ID);
+  await controller.setValue(...bulbOn(controller), 1);
+  const { create } = factory;
+  factory.create = (options) =>
+    Object.assign(create(options), {
+      getAccessories: async () => {
+        throw new Error('connect ECONNREFUSED');
+      },
+    });
+  factory.clients[0].emit('event-disconnect');
+  await state.switching;
+  assert.equal(factory.clients[1].options.singleConnection, true);
+  assert.equal(state.status, 'offline');
+  assert.ok(!store.get(BRIDGE_ID).singleConnection);
+
+  factory.create = create;
+  await controller.connect(BRIDGE_ID);
+  assert.equal(factory.clients[2].options.singleConnection, false);
+  assert.equal(state.status, 'online');
+});
+
+test('a remembered single connection is used from the start', async (t) => {
+  const { factory } = await startController(t, {
+    records: [bridgeRecord({ singleConnection: true })],
+  });
+  assert.equal(factory.clients[0].options.singleConnection, true);
 });
 
 // Every multi-language text of a widget content speaks the four Gladys UI languages.

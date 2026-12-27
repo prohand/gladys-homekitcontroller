@@ -137,6 +137,9 @@ s'il y en a un hors ligne, un bouton **Reconnecter**.
   accessoires sont hors ligne. L'intégration réessaie toute seule et
   retrouve l'accessoire si son adresse IP a changé. Pour éviter ce cas,
   donnez-lui une adresse IP fixe (bail DHCP réservé).
+- **Accessoire à connexion unique** : certains accessoires (ex. lampe Xiaomi
+  `MiDeskLamp1S`) n'acceptent qu'une connexion à la fois. L'intégration le
+  détecte et s'adapte toute seule, il n'y a rien à régler.
 - Les appairages sont stockés dans le volume `/data` de l'intégration : ils
   sont conservés lors des mises à jour.
 - Pour le détail, consultez les logs de l'intégration (niveau `LOG_LEVEL=debug`).
