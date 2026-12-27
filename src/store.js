@@ -8,7 +8,8 @@
 //
 // File format (`/data/pairings.json`):
 //   { "version": 1, "accessories": { "<AA:BB:..>": { id, name, host, port,
-//     model, category, featureFlags, configNumber, pairingData, pairedAt } } }
+//     model, category, featureFlags, configNumber, pairingData, pairedAt,
+//     database, singleConnection } } }
 // -----------------------------------------------------------------------------
 
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';

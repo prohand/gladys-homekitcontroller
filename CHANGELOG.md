@@ -11,6 +11,12 @@ la section de la nouvelle version et les publie dans la Release GitHub.
 
 ## [Unreleased]
 
+### Corrigé
+
+- Accessoires qui n'acceptent qu'une connexion à la fois (ex. lampe Xiaomi
+  `MiDeskLamp1S`) : ils passaient hors ligne 10 s après chaque commande.
+  L'intégration les détecte et utilise alors une connexion unique (#21).
+
 ## [1.4.4] - 2026-12-22
 
 - Maintenance release, no functional change.

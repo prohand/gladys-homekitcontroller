@@ -58,12 +58,18 @@ export function deviceIdFromPairingData(pairingData) {
  * Factory of HAP clients. Injected in the controller so tests can replace it.
  */
 export const hapClientFactory = {
-  create({ id, host, port, pairingData }) {
-    // Non-persistent connections for reads/writes: every request runs its own
-    // pair-verify. Slightly slower, but a dropped TCP session can never leave a
-    // stale encrypted connection behind. Events use their own connection.
+  create({ id, host, port, pairingData, singleConnection = false }) {
+    // Default: non-persistent connections for reads/writes, every request runs
+    // its own pair-verify. Slightly slower, but a dropped TCP session can never
+    // leave a stale encrypted connection behind. Events use their own connection.
+    //
+    // singleConnection: requests and events share one connection, for the
+    // accessories that accept only one session. Not the default: hap-controller
+    // drops an event received together with the response to a request (a button
+    // press would be lost).
     return new HttpClient(id ?? 'unknown', host, port, pairingData ?? undefined, {
-      usePersistentConnections: false,
+      usePersistentConnections: singleConnection,
+      subscriptionsUseSameConnection: singleConnection,
     });
   },
 };

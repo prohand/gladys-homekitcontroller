@@ -134,6 +134,9 @@ is offline, a **Reconnect** button.
   accessories are offline. The integration retries on its own and finds the
   accessory again if its IP address changed. To avoid it, give the
   accessory a fixed IP address (DHCP reservation).
+- **Single-connection accessory**: some accessories (e.g. the Xiaomi
+  `MiDeskLamp1S` lamp) accept only one connection at a time. The integration
+  detects it and adapts on its own, there is nothing to set.
 - Pairings are stored in the integration's `/data` volume: they are kept
   across updates.
 - For details, check the integration's **Logs** tab (`LOG_LEVEL=debug`).

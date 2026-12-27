@@ -10,6 +10,10 @@
 //      (safety net for lost events and characteristics without events);
 //   4. on any failure, mark it offline and retry with a growing delay,
 //      re-resolving its IP address through mDNS (DHCP lease change).
+//
+// Some accessories accept a single session: each request then kills the event
+// connection. They are detected and switched to one shared connection
+// (see switchToSingleConnection).
 // -----------------------------------------------------------------------------
 
 import { createLogger } from '@gladysassistant/integration-sdk';
@@ -44,6 +48,10 @@ export const RETRY_DELAYS_MS = [10_000, 30_000, 60_000, 120_000, 300_000];
 // Minimum delay between two automatic mDNS scans (manual scans are not
 // throttled): the core allows mediated scans sparingly.
 const AUTO_SCAN_INTERVAL_MS = 120_000;
+
+// An event connection lost during a request, or this soon after one, is taken
+// for an accessory accepting a single session (observed: ~230 ms).
+export const SINGLE_SESSION_WINDOW_MS = 2_000;
 
 // Characteristics read per request during a refresh.
 const READ_CHUNK_SIZE = 50;
@@ -163,6 +171,10 @@ export class HomeKitController {
         lastError: null,
         retryTimer: null,
         connecting: null,
+        pendingRequests: new Set(), // reads / writes in flight
+        lastRequestAt: -Infinity, // end of the last read / write
+        trySingleConnection: false, // next connection tests the single mode
+        switching: null, // promise while switching to a single connection
         devices: new Map(), // aid -> { externalId, name, info, features }
         values: new Map(), // "aid.iid" -> last HAP value
         readable: [], // ["aid.iid"] characteristics read on refresh
@@ -197,11 +209,14 @@ export class HomeKitController {
     }
     clearTimeout(state.retryTimer);
     await this.closeClient(state);
+    const trial = state.trySingleConnection;
+    state.trySingleConnection = false;
     const client = this.clientFactory.create({
       id: record.id,
       host: record.host,
       port: record.port,
       pairingData: record.pairingData,
+      singleConnection: trial || record.singleConnection === true,
     });
     state.client = client;
     try {
@@ -222,7 +237,12 @@ export class HomeKitController {
         );
       });
       client.on('event-disconnect', () => {
-        if (state.client === client) {
+        if (state.client !== client || state.switching) {
+          return;
+        }
+        if (this.looksSingleSession(state)) {
+          this.switchToSingleConnection(state);
+        } else {
           this.markOffline(state, new Error('event connection lost'));
         }
       });
@@ -232,6 +252,12 @@ export class HomeKitController {
           REQUEST_TIMEOUT_MS,
           `${record.name}: subscribing to events`,
         );
+      }
+
+      if (trial) {
+        this.store.update(record.id, { singleConnection: true });
+        await this.store.save();
+        this.logger.info(`${record.name} now uses a single connection`);
       }
 
       const wasOffline = state.status !== 'online';
@@ -257,6 +283,57 @@ export class HomeKitController {
       this.markOffline(state, err);
     }
     await this.reportConnectionStatus();
+  }
+
+  /** Run a read / write, remembering when it ran (see looksSingleSession). */
+  async request(state, promise, label) {
+    const pending = withTimeout(promise, REQUEST_TIMEOUT_MS, label);
+    state.pendingRequests.add(pending);
+    try {
+      return await pending;
+    } finally {
+      state.pendingRequests.delete(pending);
+      state.lastRequestAt = performance.now();
+    }
+  }
+
+  /** Did one of our own requests just make the accessory drop the events? */
+  looksSingleSession(state) {
+    return (
+      !this.stopped &&
+      !state.forgetting &&
+      !this.store.get(state.id)?.singleConnection &&
+      (state.pendingRequests.size > 0 ||
+        performance.now() - state.lastRequestAt < SINGLE_SESSION_WINDOW_MS)
+    );
+  }
+
+  /**
+   * Reconnect at once with a single connection for requests and events. The
+   * mode is only remembered when that connection works: an accessory that
+   * dropped the events because it was unplugged or restarting fails it, and
+   * goes through the usual offline / retry path in the default mode.
+   */
+  switchToSingleConnection(state) {
+    this.logger.info(
+      `${this.store.get(state.id).name} closed the event connection after a request: ` +
+        'trying a single connection',
+    );
+    const run = async () => {
+      // A new session would kill the request still running on its own one.
+      await Promise.allSettled([...state.pendingRequests]);
+      while (state.connecting) {
+        await state.connecting;
+      }
+      if (this.stopped || !this.store.get(state.id)) {
+        return;
+      }
+      state.trySingleConnection = true;
+      await this.connect(state.id);
+    };
+    state.switching = run().finally(() => {
+      state.switching = null;
+    });
   }
 
   async closeClient(state) {
@@ -492,6 +569,7 @@ export class HomeKitController {
 
   /** Read every readable characteristic of an accessory (optionally one aid). */
   async readAll(state, aid) {
+    await state.switching;
     if (state.status !== 'online' || !state.client) {
       return;
     }
@@ -499,9 +577,12 @@ export class HomeKitController {
     const client = state.client;
     try {
       for (const ids of chunk(keys, READ_CHUNK_SIZE)) {
-        const result = await withTimeout(
+        if (state.client !== client || state.switching) {
+          return; // reconnected meanwhile: every value was just read
+        }
+        const result = await this.request(
+          state,
           client.getCharacteristics(ids),
-          REQUEST_TIMEOUT_MS,
           `${state.id}: reading characteristics`,
         );
         await this.handleValues(state, result?.characteristics ?? []);
@@ -571,7 +652,8 @@ export class HomeKitController {
     return device ? { state, device, record: this.store.get(route.id) } : null;
   }
 
-  requireOnline(state, record) {
+  async requireOnline(state, record) {
+    await state.switching;
     if (state.status !== 'online' || !state.client) {
       throw new Error(
         `${record?.name ?? state.id} is unreachable` +
@@ -590,7 +672,7 @@ export class HomeKitController {
     if (!descriptor?.write) {
       throw new Error(`${feature.external_id} is read-only`);
     }
-    this.requireOnline(state, record);
+    await this.requireOnline(state, record);
     const { aid } = target.device;
     const get = (iid) => state.values.get(charKey(aid, iid));
     const writes = descriptor.write(value, get);
@@ -600,9 +682,9 @@ export class HomeKitController {
     const client = state.client;
     let response;
     try {
-      response = await withTimeout(
+      response = await this.request(
+        state,
         client.setCharacteristics(payload),
-        REQUEST_TIMEOUT_MS,
         `${record.name}: writing`,
       );
     } catch (err) {
@@ -827,10 +909,11 @@ export class HomeKitController {
       throw new Error('Unknown HomeKit device');
     }
     const { state, record } = target;
+    await state.switching;
     state.forgetting = true;
     let reached = true;
     try {
-      this.requireOnline(state, record);
+      await this.requireOnline(state, record);
       await withTimeout(
         state.client.removePairing(record.pairingData.iOSDevicePairingID),
         REQUEST_TIMEOUT_MS,
@@ -889,10 +972,10 @@ export class HomeKitController {
         es: 'Este accesorio no puede hacerse notar.',
       };
     }
-    this.requireOnline(state, record);
-    await withTimeout(
+    await this.requireOnline(state, record);
+    await this.request(
+      state,
       state.client.setCharacteristics({ [charKey(device.aid, device.info.identifyIid)]: true }),
-      REQUEST_TIMEOUT_MS,
       `${record.name}: identify`,
     );
     return {
